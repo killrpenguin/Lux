@@ -4,3 +4,6 @@
 [submodule "vendor/glfw"]
 	path = vendor/glfw
 	url = https://github.com/glfw/glfw.git
+[submodule "vendor/argh"]
+	path = vendor/argh
+	url = https://github.com/adishavit/argh.git
