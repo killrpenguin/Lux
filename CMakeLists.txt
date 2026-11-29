@@ -47,6 +47,7 @@ add_executable(Lux main.cpp)
 
 include(${CMAKE_SOURCE_DIR}/CMake/CompilerFlags.cmake)
 include(${CMAKE_SOURCE_DIR}/CMake/CPPCheck.cmake)
+include(${CMAKE_SOURCE_DIR}/CMake/Dependencies.cmake)
 
 target_compile_options(Lux PUBLIC
     $<$<CONFIG:Debug>:-g -O0 -march=native>
@@ -56,7 +57,7 @@ target_compile_options(Lux PUBLIC
 
 target_compile_features(Lux PRIVATE)
 
-target_link_libraries(Lux PRIVATE LL fmt::fmt)
+target_link_libraries(Lux PRIVATE LL fmt::fmt imgui glfw glad )
 
 target_link_options(Lux PUBLIC
  	 $<$<CONFIG:Debug>:>

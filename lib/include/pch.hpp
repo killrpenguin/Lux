@@ -49,3 +49,14 @@
 #include <fmt/core.h>
 #include <fmt/format.h>
 #include <fmt/ostream.h>
+
+
+#include "imgui.h"
+#include "imgui_impl_glfw.h"
+#include "imgui_impl_opengl3.h"
+
+#include "glad/gl.h" // Keep above glfw3.h
+
+
+
+#include "GLFW/glfw3.h"

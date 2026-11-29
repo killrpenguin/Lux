@@ -63,4 +63,4 @@ target_compile_options(LL PUBLIC
 
 target_include_directories(LL PUBLIC ${INCLUDE_PATH})
 
-target_link_libraries(LL PUBLIC fmt::fmt)
+target_link_libraries(LL PUBLIC fmt::fmt imgui glfw glad )
