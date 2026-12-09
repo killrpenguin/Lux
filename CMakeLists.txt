@@ -25,7 +25,7 @@ set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
 add_subdirectory(tests)
 add_subdirectory(lib)
-add_subdirectory(lux_editor)
+add_subdirectory(editor)
 
 add_executable(Lux main.cpp)
 
@@ -41,7 +41,7 @@ target_compile_options(Lux PUBLIC
 
 target_compile_features(Lux PRIVATE)
 
-target_link_libraries(Lux PRIVATE LL fmt::fmt imgui glfw glad gui argh)
+target_link_libraries(Lux PRIVATE LL fmt::fmt imgui glfw glad editor argh)
 
 target_link_options(Lux PUBLIC
  	 $<$<CONFIG:Debug>:>

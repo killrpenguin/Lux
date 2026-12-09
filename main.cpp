@@ -1,8 +1,10 @@
 #include "Debug.hpp"
+#include "Editor.hpp"
 #include "VirtualMachine.hpp"
 
 #include <cstdlib>
 #include <iostream>
+
 
 #include "argh.h"
 
@@ -16,14 +18,27 @@ auto main( int argc, const char* argv[] ) -> int {
     try {
         LL::VirtualMachine virtual_machine{};
 
-        argh::parser cmdl( { "-r", "--run", "-e", "--editor", "-t", "--tui" } );
+        argh::parser cmdl(
+            {
+                "-r",
+                "--run",
+
+                "-e",
+                "--editor",
+
+                "-t",
+                "--tui",
+            } );
 
         cmdl.parse( argc, argv );
 
         if ( cmdl( { "-r", "--run" } ) ) {
             virtual_machine.RunFile( cmdl( "-r", "run" ).str() );
         } else if ( cmdl[{ "-e", "--editor" }] ) {
-            std::cout << "Hello from editor flag!" << '\n';
+            LuxEditor::Editor editor{ "Lux Editor" };
+
+            editor.Run();
+
         } else if ( cmdl[{ "-t", "--tui" }] ) {
             virtual_machine.RunRepl();
         }
