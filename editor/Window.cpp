@@ -1,5 +1,6 @@
 #include "Window.hpp"
 #include "Editor.hpp"
+#include "EventManager.hpp"
 
 #include <GLFW/glfw3.h>
 
@@ -34,14 +35,15 @@ namespace LuxEditor {
 
         if ( window == nullptr ) { throw std::runtime_error( "Failed to create GLFW window." ); }
 
-        glfwSetWindowUserPointer( window, this );
-
         glfwMakeContextCurrent( window );
         glfwSwapInterval( 1 );
 
         glfwSetFramebufferSizeCallback( window, FramebufferResizeCallback );
         glfwSetWindowSizeCallback( window, WindowResizeCallback );
         glfwSetKeyCallback( window, KeyCallback );
+        glfwSetMouseButtonCallback( window, MouseButtonCallback );
+        glfwSetCursorPosCallback( window, MousePositionCallback );
+        glfwSetCharCallback( window, CharCallback );
 
         if ( gladLoadGL( glfwGetProcAddress ) == 0 ) {
             throw std::runtime_error( std::string( "Failed to initialize GLAD." ) );
@@ -53,6 +55,10 @@ namespace LuxEditor {
 
         width  = _width;
         height = _height;
+
+        if ( const auto val = CreateFramebuffer(); !val.has_value() ) {
+            throw std::runtime_error( val.error() );
+        }
     }
 
     Window::~Window() {
@@ -76,6 +82,62 @@ namespace LuxEditor {
         const bool resized{ window_resized };
         window_resized = false;
         return resized;
+    }
+
+    auto Window::CreateFramebuffer() noexcept -> std::expected< void, std::string > {
+        GLuint FBO{};
+        GLuint RBO{};
+        GLuint texture_id{};
+
+        glGenFramebuffers( 1, &FBO );
+        glBindFramebuffer( GL_FRAMEBUFFER, FBO );
+
+        glGenTextures( 1, &texture_id );
+        glBindTexture( GL_TEXTURE_2D, texture_id );
+        glTexImage2D(
+            GL_TEXTURE_2D, 0, GL_RGB, width(), height(), 0, GL_RGB, GL_UNSIGNED_BYTE, nullptr );
+        glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR );
+        glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR );
+        glFramebufferTexture2D(
+            GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture_id, 0 );
+
+        glGenRenderbuffers( 1, &RBO );
+        glBindRenderbuffer( GL_RENDERBUFFER, RBO );
+        glRenderbufferStorage( GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, width(), height() );
+        glFramebufferRenderbuffer(
+            GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, RBO );
+
+        if ( glCheckFramebufferStatus( GL_FRAMEBUFFER ) != GL_FRAMEBUFFER_COMPLETE ) {
+            return std::unexpected( " The Framebuffer is not complete." );
+        }
+
+        glBindFramebuffer( GL_FRAMEBUFFER, 0 );
+        glBindTexture( GL_TEXTURE_2D, 0 );
+        glBindRenderbuffer( GL_RENDERBUFFER, 0 );
+        frame_buffer = { .fbo = FBO, .rbo = RBO, .texture_id = texture_id };
+
+        return {};
+    }
+
+    auto Window::RescaleFramebuffer() const noexcept -> void {
+        glBindFramebuffer( GL_FRAMEBUFFER, frame_buffer.fbo );
+        glBindTexture( GL_TEXTURE_2D, frame_buffer.texture_id );
+        glTexImage2D(
+            GL_TEXTURE_2D, 0, GL_RGB, width(), height(), 0, GL_RGB, GL_UNSIGNED_BYTE, nullptr );
+
+        glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR );
+        glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR );
+        glFramebufferTexture2D(
+            GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, frame_buffer.texture_id, 0 );
+
+        glBindRenderbuffer( GL_RENDERBUFFER, frame_buffer.rbo );
+
+        glRenderbufferStorage( GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, width(), height() );
+
+        glFramebufferRenderbuffer(
+            GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, frame_buffer.rbo );
+
+        glBindFramebuffer( GL_FRAMEBUFFER, 0 );
     }
 
     // NOLINTBEGIN
@@ -130,48 +192,77 @@ namespace LuxEditor {
     }
 
     void Window::FramebufferResizeCallback( GLFWwindow* window, int width, int height ) {
-        auto* tmp{ static_cast< Editor* >( glfwGetWindowUserPointer( window ) ) };
+        Editor::EventQueue* event_system{ static_cast< Editor::EventQueue* >(
+            glfwGetWindowUserPointer( window ) ) };
 
-        auto* win = tmp->WindowPtr();
+        const std::array events{ EventVariant{ WindowResize{ width, height } },
+                                 EventVariant{ FramebufferResize{} }, EventVariant{ Render{} } };
 
-        win->width          = Width{ width };
-        win->height         = Height{ height };
-        win->window_resized = true;
-
-        if ( win->framebuffer_resize_callback ) {
-            win->framebuffer_resize_callback( win->WindowWidth(), win->WindowHeight() );
-        } else {
-            fmt::println( std::cerr, "Framebuffer callback unset." );
-        }
+        event_system->push_range( events );
     }
 
     void Window::WindowResizeCallback( GLFWwindow* window, int width, int height ) {
-        auto* tmp{ static_cast< Editor* >( glfwGetWindowUserPointer( window ) ) };
-        auto* win = tmp->WindowPtr();
+        Editor::EventQueue* event_system{ static_cast< Editor::EventQueue* >(
+            glfwGetWindowUserPointer( window ) ) };
 
-        win->width          = Width{ width };
-        win->height         = Height{ height };
-        win->window_resized = true;
+        const std::array events{ EventVariant{ WindowResize{ width, height } },
+                                 EventVariant{ FramebufferResize{} }, EventVariant{ Render{} } };
 
-        if ( win->window_resize_callback ) {
-            win->window_resize_callback( win->WindowWidth(), win->WindowHeight() );
-        } else {
-            fmt::println( std::cerr, "Resize callback  unset." );
-        }
+        event_system->push_range( events );
     }
 
     void Window::KeyCallback(
         GLFWwindow* window, int key, [[maybe_unused]] int scancode, int action,
         [[maybe_unused]] int mods ) {
-        Editor* tmp{ static_cast< Editor* >( glfwGetWindowUserPointer( window ) ) };
-        auto* win = tmp->WindowPtr();
+        if ( action != GLFW_RELEASE ) { return; }
 
-        if ( win->keyboard_callback ) {
-            win->keyboard_callback( key, ( action != GLFW_RELEASE ) );
-        } else {
-            fmt::println( std::cerr, "Keyboard callback unset." );
+        Editor::EventQueue* event_system{ static_cast< Editor::EventQueue* >(
+            glfwGetWindowUserPointer( window ) ) };
+
+        if ( key == GLFW_KEY_ESCAPE ) {
+            event_system->push( EventVariant{ Quit{} } );
+            return;
         }
+
+        const std::array rng{
+            EventVariant{ Keypress{ key, action } },
+            EventVariant{ Render{} },
+        };
+
+        event_system->push_range( rng );
     }
 
+    void Window::MousePositionCallback( GLFWwindow* window, double xpos, double ypos ) {
+        Editor::EventQueue* event_system{ static_cast< Editor::EventQueue* >(
+            glfwGetWindowUserPointer( window ) ) };
+
+        event_system->emplace( EventVariant{ MousePosition{} } );
+    }
+
+    void Window::MouseButtonCallback(
+        GLFWwindow* window, [[maybe_unused]] int button, [[maybe_unused]] int action,
+        [[maybe_unused]] int mods ) {
+        Editor::EventQueue* event_system{ static_cast< Editor::EventQueue* >(
+            glfwGetWindowUserPointer( window ) ) };
+
+        const std::array rng{
+            EventVariant{ MouseButton{ button, action } },
+            EventVariant{ Render{} },
+        };
+
+        event_system->push_range( rng );
+    }
+
+    void Window::CharCallback( GLFWwindow* window, unsigned int codepoint ) {
+        Editor::EventQueue* event_system{ static_cast< Editor::EventQueue* >(
+            glfwGetWindowUserPointer( window ) ) };
+
+        const std::array rng{
+            EventVariant{ Char{} },
+            EventVariant{ Render{} },
+        };
+
+        event_system->push_range( rng );
+    }
     // NOLINTEND
 }; // namespace LuxEditor

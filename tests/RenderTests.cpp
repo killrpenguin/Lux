@@ -4,6 +4,8 @@
 // NOLINTBEGIN
 TEST_CASE( "Tests", "[renderer]" ) {
     SECTION( "Render Testing" ) {
+        // font size = 7
+        // char advance = 7, 13
     }
 }
 

@@ -4,8 +4,11 @@
 #include "Renderer.hpp"
 #include "Window.hpp"
 
+#include <array>
 #include <chrono>
-#include <thread>
+#include <deque>
+// #include <memory_resource>
+#include <queue>
 
 namespace LuxEditor {
     enum class SelectionMode : std::uint8_t {
@@ -19,12 +22,17 @@ namespace LuxEditor {
         using Lines   = std::vector< Line >;
         using Palette = std::array< ImU32, static_cast< unsigned >( PaletteIndex::Max ) >;
 
+      public:
+        using EventQueue = std::queue< EventVariant, std::pmr::deque< EventVariant > >;
+
       private:
         std::unique_ptr< Window > window;
         std::unique_ptr< Renderer > renderer;
 
-        std::jthread background_process;
-        EventSystem event_system{};
+        // static constexpr std::size_t stack_buffer_size{ sizeof( EventVariant ) * 64 };
+        //  std::array< std::byte, stack_buffer_size > stack_buffer{};
+
+        EventQueue event_system{};
 
         TimeDelta delta_time{ 0 };
         std::uint64_t last_frame_time{ 0 };
@@ -32,6 +40,7 @@ namespace LuxEditor {
         float font_size{};
         float line_spacing{ 1.0F };
         Lines lines;
+
         // EditorState editor_state;
         // UndoBuffer undo_buffer;
         int undo_index{ 0 };
@@ -49,32 +58,60 @@ namespace LuxEditor {
         float text_start{ 20.0F };
         int left_margin{ 10 };
 
-        int color_range_min;
-        int color_range_max;
+        int color_range_min{};
+        int color_range_max{};
         SelectionMode selection_mode{ SelectionMode::Normal };
 
         Palette palette_base{};
         Palette palette{};
 
         ImVec2 char_advance;
-        Coordinates interactive_start;
-        Coordinates interactive_end;
+        Coordinates interactive_start{};
+        Coordinates interactive_end{};
         bool check_comments{ true };
         float last_click{ -1.0F };
 
-        /**
-         * @brief
-         * @param key
-         * @param pressed
-         */
-        auto HandleKeyInput( const std::uint32_t key, const bool pressed ) noexcept -> void;
+        auto static ConstructPMRQueue() -> EventQueue;
+
+        template < typename Target, typename U >
+        constexpr decltype( auto ) static ForwardCast( U&& arg ) {
+            return static_cast< Target >( std::forward< U >( arg ) );
+        }
 
         /**
          * @brief
-         * @param width
-         * @param height
+         * @param
          */
-        auto HandleResize( const Width width, const Height height ) const noexcept -> void;
+        auto KeypressEvent( const Keypress& key_event ) noexcept -> void;
+
+        /**
+         * @brief
+         * @param
+         */
+        auto ResizeEvent( const WindowResize& window_event ) noexcept -> void;
+
+        /**
+         * @brief
+         * @param
+         */
+        auto CharEvent( const Char& char_event ) noexcept -> void;
+
+        /**
+         * @brief
+         * @param
+         */
+        auto MousePositionEvent( const MousePosition& hover_event ) noexcept -> void;
+
+        /**
+         * @brief
+         * @param
+         */
+        auto MouseButtonEvent( const MouseButton& click_event ) noexcept -> void;
+
+        /**
+         * @brief
+         */
+        auto QuitEvent() const noexcept -> void;
 
         /**
          * @brief
@@ -84,12 +121,12 @@ namespace LuxEditor {
       public:
         Editor() = delete;
 
-        Editor( const std::string& win_title );
+        explicit Editor( const std::string& win_title );
 
         /**
          * @brief
          */
-        ~Editor() noexcept;
+        ~Editor() noexcept = default;
 
         Editor( const Editor& other )                = delete;
         Editor& operator=( const Editor& other )     = delete;
@@ -102,11 +139,6 @@ namespace LuxEditor {
          * @brief The main entry point for the editor.
          */
         auto Run() noexcept -> void;
-
-        /**
-         * @brief
-         */
-        auto GLFWWindowPtr() const noexcept -> GLFWwindow*;
 
         /**
          * @brief

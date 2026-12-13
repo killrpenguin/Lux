@@ -27,8 +27,6 @@ namespace LuxEditor {
         (void)imgui_io;
         imgui_io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard; // Enable Keyboard Controls
         imgui_io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;     // Enable Docking
-        // imgui_io.ConfigFlags |=
-        //     ImGuiConfigFlags_ViewportsEnable; // Enable Multi-Viewport / Platform Windows
 
         ImGuiStyle& style = ImGui::GetStyle();
 
@@ -195,6 +193,39 @@ namespace LuxEditor {
         }
 
         glfwSwapBuffers( window );
+    }
+
+    auto Renderer::Render(
+        const TimeDelta /*time*/, const std::string_view renderable_text,
+        const Framebuffer& /*target_frame_buffer*/ ) -> void {
+        ImGui_ImplOpenGL3_NewFrame();
+        ImGui_ImplGlfw_NewFrame();
+
+        ImGui::NewFrame();
+
+        const ImGuiViewport* viewport{ RenderRootDockspace() };
+
+        if ( viewport == nullptr ) { throw std::runtime_error( "ImGui viewport  is nullptr" ); }
+
+        for ( auto& panel_node : DockedNodes ) {
+            std::visit(
+                [&]( auto&& arg ) {
+                    using T = std::decay_t< decltype( arg ) >;
+                    if constexpr ( std::is_same_v< std::monostate, T > ) {
+                        return;
+                    } else if constexpr ( std::is_same_v< Page, T > ) {
+                        arg.Render( renderable_text );
+                    } else {
+                        arg.Render();
+                    }
+                },
+                panel_node );
+        }
+        GLFWwindow* window{ glfwGetCurrentContext() };
+
+        if ( window == nullptr ) { throw std::runtime_error( "GLFW context is a nullptr" ); }
+
+        RenderAndSwapBuffers( window );
     }
 
     auto Renderer::Render( const TimeDelta /*time*/, const std::string_view renderable_text )

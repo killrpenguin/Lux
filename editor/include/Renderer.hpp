@@ -157,7 +157,7 @@ namespace LuxEditor {
          * @param width The new width of the window.
          * @param height The new height of the window.
          */
-        auto HandleResize( const Width& width, const Height& height ) noexcept -> void;
+        static auto HandleResize( const Width& width, const Height& height ) noexcept -> void;
 
         /**
          * @brief Handle window resize.
@@ -175,11 +175,15 @@ namespace LuxEditor {
          */
         auto Render( const TimeDelta time, const std::string_view renderable_text ) -> void;
 
+        auto Render(
+            const TimeDelta time, const std::string_view renderable_text,
+            const Framebuffer& /*target_frame_buffer*/ ) -> void;
+
         /**
          * @brief Calculate the font scale.
          */
-        constexpr static auto FontScale() noexcept -> float {
-            auto style = ImGui::GetStyle();
+        static auto FontScale() noexcept -> float {
+            const ImGuiStyle& style = ImGui::GetStyle();
             return style.FontSizeBase * style.FontScaleMain * style.FontScaleDpi;
         }
 
@@ -187,16 +191,19 @@ namespace LuxEditor {
          * @brief Calculate the text size outside of an ImGui frame.
          * @param this_char Specify a specific character to measure.
          */
-        constexpr static auto CalcTextSize( const char* this_char = "#" ) noexcept
-            -> std::optional< float > {
+        static auto CalcTextSize( const char* this_char = "#" ) noexcept -> std::optional< float > {
             ImGuiIO& imgui_io = ImGui::GetIO();
 
             if ( imgui_io.Fonts->Fonts.empty() ) { return std::nullopt; }
 
             // NOLINTNEXTLINE
             ImFont* const font = imgui_io.Fonts->Fonts[0];
+            ImGuiStyle& style  = ImGui::GetStyle();
 
-            return font->CalcTextSizeA( FontScale(), FLT_MAX, -1.0F, this_char, nullptr, nullptr )
+            return font
+                ->CalcTextSizeA(
+                    style.FontSizeBase * style.FontScaleMain, FLT_MAX, -1.0F, this_char, nullptr,
+                    nullptr )
                 .x;
         }
 
@@ -205,24 +212,24 @@ namespace LuxEditor {
          * glyph.
          * @param spacing The default line spacing.
          */
-        constexpr auto static CharacterAdvance( const float line_spacing = 1.0F ) noexcept
+        auto static CharacterAdvance( const float line_spacing = 1.0F ) noexcept
             -> std::optional< ImVec2 > {
             ImGuiIO& imgui_io = ImGui::GetIO();
 
             if ( imgui_io.Fonts->Fonts.empty() ) { return std::nullopt; }
 
-            float font_size{};
-            if ( const auto val = CalcTextSize(); val.has_value() ) {
-                font_size = *val;
-            } else {
-                font_size = FontScale();
-            }
             ImGuiStyle& style = ImGui::GetStyle();
 
-            const float line_height_with_spacing = font_size + style.ItemSpacing.y;
+            const float scaled_font_size =
+                style.FontSizeBase * style.FontScaleMain * style.FontScaleDpi;
 
-            return std::make_optional< ImVec2 >(
-                font_size, line_height_with_spacing * line_spacing );
+            const float line_height_with_spacing = scaled_font_size + style.ItemSpacing.y;
+
+            if ( auto calc_text_size = CalcTextSize(); calc_text_size.has_value() ) {
+                return std::make_optional< ImVec2 >(
+                    *calc_text_size, line_height_with_spacing * line_spacing );
+            }
+            return std::nullopt;
         }
     };
 } // namespace LuxEditor

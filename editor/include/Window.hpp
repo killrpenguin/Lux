@@ -8,24 +8,30 @@
 #include <fmt/core.h>
 #include <fmt/ostream.h>
 
-#include <functional>
+#include <expected>
 #include <string>
 #include <utility>
 
 namespace LuxEditor {
-    template < typename T >
-    concept StrictCompareToInt = requires( int MyVal, T other ) {
-        { MyVal <=> other } -> std::same_as< std::strong_ordering >;
-    };
+    namespace detail_concepts {
+        template < typename T >
+        concept StrictCompareToInt = requires( int MyVal, T other ) {
+            { MyVal <=> other } -> std::same_as< std::strong_ordering >;
+        };
+
+        template < typename T >
+        concept NonNarrowingToInt = requires( T val ) { int{ val }; };
+    } // namespace detail_concepts
+
     struct Width {
         int val{ 0 };
 
-        template < typename T >
-            requires std::same_as< T, int >
+        template < detail_concepts::NonNarrowingToInt T >
         explicit constexpr Width( T inner ) noexcept
             : val{ inner } {};
 
-        template < StrictCompareToInt T > auto operator<=>( const T& other ) const {
+        template < detail_concepts::StrictCompareToInt T >
+        constexpr auto operator<=>( const T& other ) const {
             return val <=> other;
         }
 
@@ -37,12 +43,12 @@ namespace LuxEditor {
     struct Height {
         int val{ 0 };
 
-        template < typename T >
-            requires std::same_as< T, int >
+        template < detail_concepts::NonNarrowingToInt T >
         explicit constexpr Height( T inner ) noexcept
             : val{ inner } {};
 
-        template < StrictCompareToInt T > auto operator<=>( const T& other ) const {
+        template < detail_concepts::StrictCompareToInt T >
+        auto operator<=>( const T& other ) const {
             return val <=> other;
         }
 
@@ -51,9 +57,16 @@ namespace LuxEditor {
         }
     };
 
+    struct Framebuffer {
+        GLuint fbo{};
+        GLuint rbo{};
+        GLuint texture_id{};
+    };
+
     class Window {
       private:
         GLFWwindow* window{ nullptr };
+        Framebuffer frame_buffer{};
 
         constexpr static std::string GLSL_Version{ "#version 460" };
 
@@ -63,10 +76,6 @@ namespace LuxEditor {
         Height height{ 0 };
 
         bool window_resized{ false };
-
-        std::function< void( Width, Height ) > framebuffer_resize_callback;
-        std::function< void( Width, Height ) > window_resize_callback;
-        std::function< void( std::uint32_t, bool ) > keyboard_callback;
 
         /**
          * @brief Static callback for OpenGL error message callback.
@@ -118,6 +127,30 @@ namespace LuxEditor {
          */
         static void KeyCallback( GLFWwindow* window, int key, int scancode, int action, int mods );
 
+        /**
+         * @brief Static callback for GLFW mouse position events.
+         * @param window The GLFW window.
+         * @param xpos The x-coordinate of the cursor.
+         * @param ypos The y-coordinate of the cursor.
+         */
+        static void MousePositionCallback( GLFWwindow* window, double xpos, double ypos );
+
+        /**
+         * @brief Static callback for GLFW mouse button events.
+         * @param window The GLFW window.
+         * @param button The mouse button that was pressed or released.
+         * @param action The action (GLFW_PRESS or GLFW_RELEASE).
+         * @param mods The modifier keys that were held down.
+         */
+        static void MouseButtonCallback( GLFWwindow* window, int button, int action, int mods );
+
+        /**
+         * @brief Static callback for GLFW char events.
+         * @param window The GLFW window.
+         * @param codepoint The UTF-8 character generated.
+         */
+        static void CharCallback( GLFWwindow* window, unsigned int codepoint );
+
       public:
         Window() noexcept = default;
         Window(
@@ -153,38 +186,23 @@ namespace LuxEditor {
         auto HasWindowResized() noexcept -> bool;
 
         /**
+         * @brief Initialize a Framebuffer, render buffer and default texture for the window.
+         */
+        auto CreateFramebuffer() noexcept -> std::expected< void, std::string >;
+
+        /**
+         * @brief Rescale the framebuffers texture and render buffer data.
+         * @param width The new width.
+         * @param height The new height.
+         */
+        auto RescaleFramebuffer() const noexcept -> void;
+
+        /**
          * @brief Use the GLFWSetWindowUserPointer() function on the given T*.
          * @param ptr The pointer to use in the function.
          */
         template < typename T > constexpr auto SetWindowUserPtr( T* ptr ) noexcept -> void {
             glfwSetWindowUserPointer( window, ptr );
-        }
-
-        /**
-         * @brief Set a callback for window resize events.
-         * @param callback The callback function to be called when the window is resized.
-         */
-        constexpr auto SetFramebufferResizeCallback(
-            std::function< void( Width, Height ) > callback ) noexcept -> void {
-            framebuffer_resize_callback = std::move( callback );
-        }
-
-        /**
-         * @brief Set a callback for window resize events.
-         * @param callback The callback function to be called when the window is resized.
-         */
-        constexpr auto SetWindowResizeCallback(
-            std::function< void( Width, Height ) > callback ) noexcept -> void {
-            window_resize_callback = std::move( callback );
-        }
-
-        /**
-         * @brief Set a callback for keyboard input events.
-         * @param callback The callback function to be called when keyboard input is received.
-         */
-        constexpr auto SetKeyboardCallback(
-            std::function< void( std::uint32_t, bool ) > callback ) noexcept -> void {
-            keyboard_callback = std::move( callback );
         }
 
         /**
@@ -199,8 +217,31 @@ namespace LuxEditor {
          * @brief Get the GLFW window.
          * @return The GLFW window.
          */
-        constexpr auto WindowPtr() const noexcept -> GLFWwindow* {
+        constexpr auto GLFWWindowPtr() const noexcept -> GLFWwindow* {
             return window;
+        }
+
+        /**
+         * @brief Set the GLFW window height.
+         */
+        template < typename T = int >
+        constexpr auto SetWindowHeight( const T new_height ) noexcept -> void {
+            height = Height( new_height );
+        }
+
+        /**
+         * @brief Set the GLFW window width.
+         */
+        template < typename T = int >
+        constexpr auto SetWindowWidth( const T new_width ) noexcept -> void {
+            width = Width( new_width );
+        }
+
+        /**
+         * @brief Set the window resize flag.
+         */
+        constexpr auto SetWindowResized( const bool resize = true ) noexcept -> void {
+            window_resized = resize;
         }
 
         /**
@@ -218,6 +259,7 @@ namespace LuxEditor {
         constexpr auto WindowWidth() const noexcept -> Width {
             return width;
         }
+
         /**
          * @brief Get the GLSL version from the OpenGL context.
          * @return The shader version.
@@ -225,6 +267,14 @@ namespace LuxEditor {
         constexpr auto static GLSLVersion() noexcept -> const char* {
             // TODO: use glGetString(GL_SHADING_LANGUAGE_VERSION) instead of hard coding it.
             return GLSL_Version.c_str();
+        }
+
+        /**
+         * @brief Get a reference to the windows render target.
+         * @return A constant reference to the object.
+         */
+        constexpr auto Framebuffer() const noexcept [[clang::lifetimebound]] -> const Framebuffer& {
+            return frame_buffer;
         }
     };
 
